@@ -5706,6 +5706,7 @@ pub type LoreRevisionInfoArgs = crate::revision::LoreRevisionInfoArgs;
 /// | `LORE_EVENT_REVISION_INFO` | `lore_revision_info_event_data_t` | Emitted with revision metadata (hash, branch, parents, file count, etc.) |
 /// | `LORE_EVENT_REVISION_INFO_DELTA` | `lore_revision_info_delta_event_data_t` | Emitted with delta information between revision and its parent (when delta=true) |
 /// | `LORE_EVENT_METADATA` | `lore_metadata_event_data_t` | Emitted for each metadata key/value of the revision (when metadata=true) |
+/// | `LORE_EVENT_FILE_DIFF` | `lore_file_diff_event_data_t` | Emitted after the other events with the patch of each file the revision changes from its first parent, or from the empty revision for a root revision, when `file_diff` is set and the file has a patch |
 #[unsafe(no_mangle)]
 pub extern "C" fn lore_revision_info(
     globals: &LoreGlobalArgs,
@@ -5738,6 +5739,7 @@ pub extern "C" fn lore_revision_info(
 /// | `LORE_EVENT_REVISION_INFO` | `lore_revision_info_event_data_t` | Emitted with revision metadata (hash, branch, parents, file count, etc.) |
 /// | `LORE_EVENT_REVISION_INFO_DELTA` | `lore_revision_info_delta_event_data_t` | Emitted with delta information between revision and its parent (when delta=true) |
 /// | `LORE_EVENT_METADATA` | `lore_metadata_event_data_t` | Emitted for each metadata key/value of the revision (when metadata=true) |
+/// | `LORE_EVENT_FILE_DIFF` | `lore_file_diff_event_data_t` | Emitted after the other events with the patch of each file the revision changes from its first parent, or from the empty revision for a root revision, when `file_diff` is set and the file has a patch |
 #[unsafe(no_mangle)]
 pub extern "C" fn lore_revision_info_async(
     globals: &LoreGlobalArgs,

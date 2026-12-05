@@ -5947,6 +5947,15 @@ typedef struct lore_revision_info_args_t {
   uint8_t delta;
   // Include file metadata entries
   uint8_t metadata;
+  // Send the patch of each file the revision changes from its first parent, where it has one,
+  // after the other events
+  uint8_t file_diff;
+  // Number of unchanged context lines per unified-diff hunk
+  uint32_t context_lines;
+  // Treat lines that differ only in trailing whitespace as equal
+  uint8_t ignore_whitespace_eol;
+  // Collapse runs of internal whitespace to a single space for comparison
+  uint8_t ignore_whitespace_inline;
 } lore_revision_info_args_t;
 
 // Arguments for computing file-level differences between two revisions.
@@ -12076,6 +12085,7 @@ void lore_revision_amend_async(const struct lore_global_args_t *globals,
 // | `LORE_EVENT_REVISION_INFO` | `lore_revision_info_event_data_t` | Emitted with revision metadata (hash, branch, parents, file count, etc.) |
 // | `LORE_EVENT_REVISION_INFO_DELTA` | `lore_revision_info_delta_event_data_t` | Emitted with delta information between revision and its parent (when delta=true) |
 // | `LORE_EVENT_METADATA` | `lore_metadata_event_data_t` | Emitted for each metadata key/value of the revision (when metadata=true) |
+// | `LORE_EVENT_FILE_DIFF` | `lore_file_diff_event_data_t` | Emitted after the other events with the patch of each file the revision changes from its first parent, or from the empty revision for a root revision, when `file_diff` is set and the file has a patch |
 int32_t lore_revision_info(const struct lore_global_args_t *globals,
                            const struct lore_revision_info_args_t *args,
                            struct lore_event_callback_config_t callback);
@@ -12103,6 +12113,7 @@ int32_t lore_revision_info(const struct lore_global_args_t *globals,
 // | `LORE_EVENT_REVISION_INFO` | `lore_revision_info_event_data_t` | Emitted with revision metadata (hash, branch, parents, file count, etc.) |
 // | `LORE_EVENT_REVISION_INFO_DELTA` | `lore_revision_info_delta_event_data_t` | Emitted with delta information between revision and its parent (when delta=true) |
 // | `LORE_EVENT_METADATA` | `lore_metadata_event_data_t` | Emitted for each metadata key/value of the revision (when metadata=true) |
+// | `LORE_EVENT_FILE_DIFF` | `lore_file_diff_event_data_t` | Emitted after the other events with the patch of each file the revision changes from its first parent, or from the empty revision for a root revision, when `file_diff` is set and the file has a patch |
 void lore_revision_info_async(const struct lore_global_args_t *globals,
                               const struct lore_revision_info_args_t *args,
                               struct lore_event_callback_config_t callback);

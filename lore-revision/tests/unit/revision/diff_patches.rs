@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 //! The patches `lore revision diff` and `lore branch diff` send with each listed file, against
-//! those `lore file diff` sends for the same revisions.
+//! those `lore file diff` sends for the same revisions, and those `lore revision info` sends after
+//! a revision's other events, against those of `lore revision diff`.
 
 use std::sync::Arc;
 
@@ -27,6 +28,7 @@ use lore_revision::node::BLOCK_NODE_COUNT;
 use lore_revision::node::NodeBlock;
 use lore_revision::relay::EventDispatcher;
 use lore_revision::revision;
+use lore_revision::revision::info::InfoOptions;
 use lore_revision::state;
 use lore_revision::util::path::RelativePath;
 
@@ -108,6 +110,10 @@ impl Sent {
             }
             LoreEvent::BranchDiffConflictEnd(_) => Sent::Other("conflicts end", 0),
             LoreEvent::BranchDiffEnd(_) => Sent::Other("end", 0),
+            LoreEvent::RevisionInfo(_) => Sent::Other("info", 0),
+            LoreEvent::RevisionInfoDelta(data) => {
+                Sent::Listed("delta", data.path.as_str().to_string())
+            }
             _ => return None,
         })
     }
@@ -299,6 +305,138 @@ async fn revision_diff_patches_are_the_file_diff_patches() {
             }
             assert_each_option_changes_the_patches(&patches_by_options);
         }
+    })
+    .await;
+}
+
+/// The events of a revision info of `revision` with its delta, with patches under `options` where
+/// they are given.
+async fn revision_info(
+    instance: &Instance,
+    revision: Hash,
+    options: Option<DiffOptions>,
+) -> Vec<Sent> {
+    let info = InfoOptions {
+        signature: Some(revision.to_string()),
+        delta: true,
+        metadata: false,
+    };
+    let repository = instance.repository.clone();
+    match options {
+        None => sent(revision::info::info_boxed(repository, info)).await,
+        Some(options) => {
+            sent(revision::info::info_with_patches_boxed(
+                repository, info, options,
+            ))
+            .await
+        }
+    }
+}
+
+/// The patches of a revision diff from `source` to `target` under `options`.
+async fn revision_diff_patches(
+    instance: &Instance,
+    source: Hash,
+    target: Hash,
+    options: DiffOptions,
+) -> Vec<Sent> {
+    patches(
+        &sent(revision::diff::diff_with_patches_boxed(
+            instance.repository.clone(),
+            source,
+            target,
+            None,
+            options,
+        ))
+        .await,
+    )
+}
+
+/// Asserts that every patch in `events` follows every other event.
+fn assert_patches_follow_the_rest(events: &[Sent]) {
+    let first_patch = events
+        .iter()
+        .position(Sent::is_patch)
+        .unwrap_or(events.len());
+    assert!(
+        events[first_patch..].iter().all(Sent::is_patch),
+        "{events:#?}"
+    );
+}
+
+/// A revision info with patches sends, after the events of a revision info without them, the
+/// patches a revision diff from the revision's first parent to it sends, under each set of options.
+#[tokio::test]
+async fn revision_info_patches_are_the_revision_diff_patches_from_the_first_parent() {
+    run("revision_info_patches", &TREE, async |instance| {
+        let base = commit_edits(
+            &instance,
+            &[
+                Edit::Write("kept.txt", LINES),
+                Edit::Write("spaced.txt", SPACED),
+                Edit::Write("inline.txt", SPACED),
+            ],
+            "Base",
+        )
+        .await;
+        let edited = commit_edits(
+            &instance,
+            &[
+                Edit::Write("kept.txt", LINES_MIDDLE_EDITED),
+                Edit::Write("spaced.txt", SPACED_AT_EOL),
+                Edit::Write("inline.txt", SPACED_INLINE),
+                Edit::Write("added.txt", "added\n"),
+                Edit::Delete("deleted.txt"),
+                Edit::Move("moved.txt", "renamed.txt"),
+            ],
+            "Edited",
+        )
+        .await;
+        assert_eq!(revision_state(&instance, edited).await.parent_self(), base);
+
+        let listed = revision_info(&instance, edited, None).await;
+        assert!(patches(&listed).is_empty(), "{listed:#?}");
+        let mut patches_by_options = Vec::new();
+        for options in OPTIONS {
+            let events = revision_info(&instance, edited, Some(options)).await;
+            assert_eq!(without_patches(&events), listed);
+            assert_patches_follow_the_rest(&events);
+            let expected = revision_diff_patches(&instance, base, edited, options).await;
+            assert!(!expected.is_empty());
+            assert_eq!(patches(&events), expected, "{options:?}");
+            patches_by_options.push(expected);
+        }
+        assert_each_option_changes_the_patches(&patches_by_options);
+    })
+    .await;
+}
+
+/// A revision info with patches of a root revision, which has no parent, sends the patches a
+/// revision diff from the empty revision to it sends: each of its files as added.
+#[tokio::test]
+async fn revision_info_patches_of_a_root_revision_add_each_file() {
+    run("revision_info_root_patches", &TREE, async |instance| {
+        let mut root = current(&instance).await;
+        loop {
+            let parent = revision_state(&instance, root).await.parent_self();
+            if parent.is_zero() {
+                break;
+            }
+            root = parent;
+        }
+        let options = OPTIONS[0];
+
+        let events = revision_info(&instance, root, Some(options)).await;
+        assert_patches_follow_the_rest(&events);
+        let expected = revision_diff_patches(&instance, Hash::default(), root, options).await;
+        assert_eq!(patches(&events), expected);
+        assert!(!expected.is_empty());
+        assert!(
+            expected
+                .iter()
+                .all(|patch| matches!(patch, Sent::Patch(_, LoreFileAction::Add, _))),
+            "{expected:#?}"
+        );
     })
     .await;
 }

@@ -341,8 +341,9 @@ pub struct FileDiffDisplayArgs {
 ))]
 pub struct FileDiffPatchArgs {
     /// If given, also print the patch of each listed file that has one, as `lore file diff` prints
-    /// it: two-way for a revision diff, three-way for a branch diff. `-U`, `--ignore-space-at-eol`
-    /// and `--ignore-space-change` need it
+    /// it: two-way for a revision diff, three-way for a branch diff. Revision info prints, after the
+    /// revision, the patch of each file it changes from its first parent. `-U`,
+    /// `--ignore-space-at-eol` and `--ignore-space-change` need it
     #[clap(long, action, required = false)]
     pub file_diff: bool,
 
@@ -1840,8 +1841,7 @@ fn audit_attribution(reported: &[LoreMetadataEventData]) -> Option<AuditAttribut
 fn read_audit_attribution(globals: LoreGlobalArgs, revision: Hash) -> Option<AuditAttribution> {
     let info_args = LoreRevisionInfoArgs {
         revision: LoreString::from(revision.to_string()),
-        delta: 0,
-        metadata: 0,
+        ..LoreRevisionInfoArgs::default()
     };
 
     let reported: Arc<Mutex<Vec<LoreMetadataEventData>>> = Arc::new(Mutex::new(Vec::new()));

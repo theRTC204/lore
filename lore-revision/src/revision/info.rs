@@ -14,6 +14,7 @@ use crate::change::Flags;
 use crate::change::NodeChange;
 use crate::errors::*;
 use crate::event;
+use crate::file::diff::DiffOptions;
 use crate::filter::FilterMode;
 use crate::interface::LoreFileAction;
 use crate::interface::LoreString;
@@ -196,6 +197,32 @@ pub(crate) async fn info(
     repository: Arc<RepositoryContext>,
     options: InfoOptions,
 ) -> Result<(), InfoError> {
+    send_info(repository, options).await.map(drop)
+}
+
+/// [`info`], followed by the `FileDiff` event of each file the revision changes from its first
+/// parent that has a unified diff under `patch`: the patches `revision diff` sends from the first
+/// parent to the revision. A root revision, which has no parent, is diffed from the empty
+/// revision, so each of its files is patched as added.
+async fn info_with_patches(
+    repository: Arc<RepositoryContext>,
+    options: InfoOptions,
+    patch: DiffOptions,
+) -> Result<(), InfoError> {
+    let state = send_info(repository.clone(), options).await?;
+    let parent = State::deserialize(repository.clone(), state.parent_self())
+        .await
+        .forward::<InfoError>("deserializing parent state")?;
+    revision::diff::send_patches(&repository, &parent, &state, patch)
+        .await
+        .forward::<InfoError>("diffing the revision's files")
+}
+
+/// The events of [`info`], returning the state of the revision reported.
+async fn send_info(
+    repository: Arc<RepositoryContext>,
+    options: InfoOptions,
+) -> Result<Arc<State>, InfoError> {
     let signature = if let Some(signature) = options.signature {
         revision::resolve(
             repository.clone(),
@@ -340,7 +367,7 @@ pub(crate) async fn info(
         }
     }
 
-    Ok(())
+    Ok(state)
 }
 
 /// The file metadata blocks [`info`] read last, one for each side of a change, so the entries
@@ -520,6 +547,16 @@ pub fn info_boxed(
     options: InfoOptions,
 ) -> crate::BoxFuture<'static, Result<(), InfoError>> {
     Box::pin(info(repository, options))
+}
+
+/// Boxed version of [`info`] followed by the revision's patches under `patch`, for cross-crate
+/// use.
+pub fn info_with_patches_boxed(
+    repository: Arc<RepositoryContext>,
+    options: InfoOptions,
+    patch: DiffOptions,
+) -> crate::BoxFuture<'static, Result<(), InfoError>> {
+    Box::pin(info_with_patches(repository, options, patch))
 }
 
 /// The path `parent`, the first parent of `state`, holds node `node_id` of `state` at, the source

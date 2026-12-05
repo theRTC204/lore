@@ -284,6 +284,15 @@ pub struct LoreRevisionInfoArgs {
     pub delta: u8,
     /// Include file metadata entries
     pub metadata: u8,
+    /// Send the patch of each file the revision changes from its first parent, where it has one,
+    /// after the other events
+    pub file_diff: u8,
+    /// Number of unchanged context lines per unified-diff hunk
+    pub context_lines: u32,
+    /// Treat lines that differ only in trailing whitespace as equal
+    pub ignore_whitespace_eol: u8,
+    /// Collapse runs of internal whitespace to a single space for comparison
+    pub ignore_whitespace_inline: u8,
 }
 
 /// Retrieves metadata and file information for the specified revision.
@@ -307,6 +316,7 @@ pub struct LoreRevisionInfoArgs {
 /// | [`LoreEvent::RevisionInfo`](crate::interface::LoreEvent::RevisionInfo) | Emitted with revision metadata (hash, branch, parents, file count, etc.) |
 /// | [`LoreEvent::RevisionInfoDelta`](crate::interface::LoreEvent::RevisionInfoDelta) | Emitted with delta information between the revision and its parent (when `delta=true`) |
 /// | [`LoreEvent::Metadata`](crate::interface::LoreEvent::Metadata) | Emitted for each metadata key/value of the revision (when `metadata=true`) |
+/// | [`LoreEvent::FileDiff`](crate::interface::LoreEvent::FileDiff) | Emitted after the other events with the patch of each file the revision changes from its first parent, or from the empty revision for a root revision, when `file_diff` is set and the file has a patch |
 pub fn info(
     globals: LoreGlobalArgs,
     args: LoreRevisionInfoArgs,
@@ -321,12 +331,30 @@ fn info_local(
     callback: LoreEventCallback,
 ) -> impl Future<Output = i32> {
     repository_call_read(globals, callback, args, info, move |repository, args| {
+        let LoreRevisionInfoArgs {
+            revision,
+            delta,
+            metadata,
+            file_diff,
+            context_lines,
+            ignore_whitespace_eol,
+            ignore_whitespace_inline,
+        } = args;
         let options = InfoOptions {
-            signature: args.revision.into(),
-            delta: args.delta != 0,
-            metadata: args.metadata != 0,
+            signature: revision.into(),
+            delta: delta != 0,
+            metadata: metadata != 0,
         };
-        lore_revision::revision::info::info_boxed(repository, options)
+        if file_diff != 0 {
+            let patch = crate::file::diff_options(
+                context_lines,
+                ignore_whitespace_eol,
+                ignore_whitespace_inline,
+            );
+            lore_revision::revision::info::info_with_patches_boxed(repository, options, patch)
+        } else {
+            lore_revision::revision::info::info_boxed(repository, options)
+        }
     })
 }
 

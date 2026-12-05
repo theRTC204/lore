@@ -2145,6 +2145,58 @@ def test_revision_diff_file_diff_prints_the_file_diff_patches(new_lore_repo):
 
 
 @pytest.mark.smoke
+def test_revision_info_file_diff_prints_the_revision_diff_patches(new_lore_repo):
+    """`lore revision info --file-diff` prints, after the revision, the patches
+    `lore revision diff --file-diff` prints from the revision's first parent to
+    it under each display flag, and each flag changes the output. A display flag
+    without `--file-diff` is a usage error."""
+    repo: Lore = new_lore_repo()
+    lines = [f"Line {i:02d}\n" for i in range(1, 11)]
+    repo.write_commit_push(
+        "Base",
+        {"kept.txt": lines, "eol.txt": "alpha\n", "inline.txt": "alpha beta\n"},
+        offline=True,
+    )
+    base = repo.revision_info(offline=True).signature
+    edited = list(lines)
+    edited[4] = "Line 05 (modified)\n"
+    repo.write_commit_push(
+        "Edit",
+        {
+            "kept.txt": edited,
+            "eol.txt": "alpha  \n",
+            "inline.txt": "alpha   beta\n",
+            "added.txt": "added\n",
+        },
+        offline=True,
+    )
+    target = repo.revision_info(offline=True).signature
+
+    for delta in [False, True]:
+        info = repo.revision_info_file_diff(
+            target, delta=delta, file_diff=False, offline=True
+        )
+        listed = repo.revision_diff(base, target=target, offline=True)
+        outputs = []
+        for options in [{}] + DISPLAY_FLAGS:
+            patched = repo.revision_info_file_diff(
+                target, delta=delta, offline=True, **options
+            )
+            assert patched.startswith(info.rstrip("\n")), patched
+            patches = repo.revision_diff(
+                base, target=target, file_diff=True, offline=True, **options
+            )
+            assert without_lines(patched, info) == without_lines(patches, listed)
+            outputs.append(patched)
+        assert len(set(outputs)) == len(outputs), outputs
+
+    for flag in DISPLAY_FLAGS:
+        with pytest.raises(LoreException) as failure:
+            repo.revision_info_file_diff(target, file_diff=False, offline=True, **flag)
+        assert failure.value.returncode == USAGE_EXIT, flag
+
+
+@pytest.mark.smoke
 def test_branch_diff_file_diff_prints_the_file_diff3_patches(new_lore_repo):
     """`lore branch diff --file-diff` prints, besides each listed file, the patch
     `lore file diff --diff3` prints from the target branch's latest to the source

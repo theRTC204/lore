@@ -1206,6 +1206,27 @@ class Lore:
             return parse_revision_list(output, False)[0]
         return output
 
+    def revision_info_file_diff(
+        self,
+        revision: str | None = None,
+        delta: bool = False,
+        file_diff: bool = True,
+        context: int | None = None,
+        ignore_space_at_eol: bool = False,
+        ignore_space_change: bool = False,
+        **kwargs: Unpack[GlobalOptions],
+    ) -> str:
+        """The output of `lore revision info`, as printed, with `--file-diff` where
+        `file_diff` is set and the display flags given."""
+        return self.run(
+            ["revision", "info"]
+            + ([revision] if revision else [])
+            + (["--delta"] if delta else [])
+            + (["--file-diff"] if file_diff else [])
+            + self._display_flags(context, ignore_space_at_eol, ignore_space_change),
+            **kwargs,
+        )
+
     def revision_commit(
         self,
         message: str | None = None,

@@ -216,19 +216,7 @@ async fn diff_following(
         .await
         .forward::<DiffError>("deserializing target state")?;
 
-    let (_, mut diff) = collect_stream_with_summary(|tx| {
-        diff::diff_revision_paths(
-            repository.clone(),
-            state_source.clone(),
-            state_target.clone(),
-            paths.clone(),
-            tx,
-        )
-    })
-    .await
-    .forward::<DiffError>("diffing states")?;
-    state::detect_and_coalesce_moves(&mut diff);
-    change::sort_by_path(&mut diff);
+    let diff = file_changes(&repository, &state_source, &state_target, paths.clone()).await?;
 
     let pin_changes = link::diff_link_pins(repository.clone(), &state_source, &state_target)
         .await
@@ -256,6 +244,52 @@ async fn diff_following(
     }
 
     send_file_changes(&repository, &state_source, &state_target, diff, &follow).await
+}
+
+/// The changes going from `source` to `target` under `paths`, with moves coalesced, sorted by
+/// path.
+async fn file_changes(
+    repository: &Arc<RepositoryContext>,
+    source: &Arc<State>,
+    target: &Arc<State>,
+    paths: Option<Vec<RelativePath>>,
+) -> Result<Vec<NodeChange>, DiffError> {
+    let (_, mut diff) = collect_stream_with_summary(|tx| {
+        diff::diff_revision_paths(
+            repository.clone(),
+            source.clone(),
+            target.clone(),
+            paths,
+            tx,
+        )
+    })
+    .await
+    .forward::<DiffError>("diffing states")?;
+    state::detect_and_coalesce_moves(&mut diff);
+    change::sort_by_path(&mut diff);
+    Ok(diff)
+}
+
+/// Sends the `FileDiff` event of each file that has a unified diff under `options` going from
+/// `source` to `target`: the patches [`diff_with_patches_boxed`] sends for the two revisions, in
+/// the same order, without the `RevisionDiffFile` events.
+pub(crate) async fn send_patches(
+    repository: &Arc<RepositoryContext>,
+    source: &Arc<State>,
+    target: &Arc<State>,
+    options: DiffOptions,
+) -> Result<(), DiffError> {
+    let changes = file_changes(repository, source, target, None).await?;
+    file::diff::emit_unified_diffs(
+        repository.clone(),
+        source,
+        DiffSide::Revision(target),
+        &changes,
+        &[],
+        options,
+    )
+    .await
+    .forward::<DiffError>("diffing the files' content")
 }
 
 /// Sends a `RevisionDiffFile` event for each change, reading from each side's node whether it is

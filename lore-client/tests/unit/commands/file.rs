@@ -56,11 +56,12 @@ fn diff_negative_context_reaches_parser() {
     assert!(err.contains("non-negative integer"), "got: {err}");
 }
 
-/// The command lines of the diff commands that list files, which take the display flags only with
-/// `--file-diff`.
-const LISTING_DIFFS: [&[&str]; 2] = [
+/// The command lines of the diff commands that list files, and of `lore revision info`, which take
+/// the display flags only with `--file-diff`.
+const LISTING_DIFFS: [&[&str]; 3] = [
     &["lore", "revision", "diff", "1"],
     &["lore", "branch", "diff", "main"],
+    &["lore", "revision", "info", "1"],
 ];
 
 /// Each display flag of the diff commands, with its value.

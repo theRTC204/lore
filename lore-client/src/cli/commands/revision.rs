@@ -17,6 +17,7 @@ use lore::interface::LoreArray;
 use lore::interface::LoreBranchInfoArgs;
 use lore::interface::LoreEvent;
 use lore::interface::LoreEventCallback;
+use lore::interface::LoreFileAction;
 use lore::interface::LoreFragmentWriteEventData;
 use lore::interface::LoreGlobalArgs;
 use lore::interface::LoreMetadata;
@@ -162,6 +163,9 @@ pub struct RevisionInfoArgs {
     /// Show file metadata information
     #[clap(long, action)]
     metadata: bool,
+
+    #[clap(flatten)]
+    patch: FileDiffPatchArgs,
 }
 
 #[derive(Args)]
@@ -683,6 +687,10 @@ pub fn handle_revision_info(globals: LoreGlobalArgs, args: &RevisionInfoArgs) ->
         revision: LoreString::from(&args.revision),
         delta: args.delta.into(),
         metadata: args.metadata.into(),
+        file_diff: args.patch.file_diff.into(),
+        context_lines: args.patch.display.context,
+        ignore_whitespace_eol: args.patch.display.ignore_space_at_eol.into(),
+        ignore_whitespace_inline: args.patch.display.ignore_space_change.into(),
     };
 
     enum SearchHighlight {
@@ -704,8 +712,12 @@ pub fn handle_revision_info(globals: LoreGlobalArgs, args: &RevisionInfoArgs) ->
     };
 
     let info_entry_data: Arc<Mutex<Vec<RevisionEntryData>>> = Arc::new(Mutex::new(Vec::default()));
+    // The patches arrive after the revision's other events, and print after them.
+    let patches: Arc<Mutex<Vec<(String, String, LoreFileAction)>>> =
+        Arc::new(Mutex::new(Vec::new()));
 
     let info_entry_data_clone = info_entry_data.clone();
+    let patches_clone = patches.clone();
     let callback = output_formatter().unwrap_or(Some(
         (Box::new(move |event: &LoreEvent| match event {
             LoreEvent::RevisionInfo(data) => {
@@ -716,6 +728,13 @@ pub fn handle_revision_info(globals: LoreGlobalArgs, args: &RevisionInfoArgs) ->
             }
             LoreEvent::RevisionInfoDelta(data) => {
                 store_info_delta_data(data, info_entry_data_clone.clone());
+            }
+            LoreEvent::FileDiff(data) => {
+                patches_clone.lock().push((
+                    data.path.as_str().to_owned(),
+                    data.patch.as_str().to_owned(),
+                    data.action,
+                ));
             }
             LoreEvent::Maintenance(data) => {
                 util::handle_maintenance_event(data);
@@ -735,6 +754,8 @@ pub fn handle_revision_info(globals: LoreGlobalArgs, args: &RevisionInfoArgs) ->
     let display_path = util::cwd_relativizer(&globals);
 
     let auth_data = resolve_revision_user_ids(globals, info_entry_data.clone());
+
+    let _pager = args.patch.file_diff.then(Pager::new);
 
     let info_entry_data = info_entry_data.lock();
     for entry in info_entry_data.iter() {
@@ -823,6 +844,9 @@ pub fn handle_revision_info(globals: LoreGlobalArgs, args: &RevisionInfoArgs) ->
                 }
             }
         }
+    }
+    for (path, patch, action) in patches.lock().iter() {
+        print_file_diff(path, patch, *action, &display_path);
     }
 
     info_result
@@ -2609,8 +2633,7 @@ fn branch_name_for_revision(
 fn fetch_branch_id_for_revision(globals: LoreGlobalArgs, revision: Hash) -> Option<Context> {
     let info_args = LoreRevisionInfoArgs {
         revision: LoreString::from(revision.to_string()),
-        delta: 0,
-        metadata: 0,
+        ..LoreRevisionInfoArgs::default()
     };
 
     let captured: Arc<Mutex<Option<Context>>> = Arc::new(Mutex::new(None));
